@@ -1,8 +1,9 @@
 # Arrullo · app de cuidado y seguimiento del bebé (Android)
 
 Tu propia app, con código escrito desde cero y marca propia. Funciona **100 % sin
-internet**. La sincronización entre teléfonos es **opcional y gratuita** (Firebase, plan
-Spark). No necesitas ningún servidor propio.
+internet**. La sincronización entre teléfonos viene **lista sin configurar nada**:
+por Wi-Fi en casa y por internet (cifrada) cuando están lejos. No necesitas cuentas ni
+servidores propios. Firebase sigue siendo opcional (GUIA-FIREBASE.md).
 
 ## Qué incluye
 
@@ -59,9 +60,9 @@ emulador, o **Build › Generate Signed App Bundle / APK**.
 - Añade el widget: mantén pulsado el fondo de pantalla › Widgets › Arrullo.
 - Crecer › Nueva medida: verás el punto sobre las curvas OMS y su percentil.
 - Familia › Crear y compartir PDF.
-- Con Firebase activado: en un segundo teléfono (o emulador) elige "Tengo un código".
-  Lo que anotes en uno aparece en el otro en segundos; si uno estaba sin internet, se
-  pone al día al reconectar.
+- Compartir: con Arrullo abierto en el primer teléfono, en el segundo elige "Tengo un
+  código" y escribe el código de Familia. Lo que anotes en uno aparece en el otro en
+  segundos; si uno estaba desconectado, se pone al día al reconectar.
 
 ## Publicar en Google Play
 
@@ -78,7 +79,8 @@ emulador, o **Build › Generate Signed App Bundle / APK**.
 ```
 app/src/main/java/com/arrullo/app/
   data/      Room (base local), repositorio, cronómetros, formatos, estadísticas
-  sync/      Sincronización Firebase (subida en segundo plano + escucha en tiempo real)
+  sync/      Sincronización: Wi-Fi (LanSync), internet vía ntfy.sh (RelaySync),
+             Firebase opcional (SyncManager); FamilySync coordina las tres
   growth/    Curvas OMS (método LMS) y catálogo de hitos
   export/    PDF para el pediatra y copia de seguridad
   notify/    Notificación con cronómetro
@@ -88,10 +90,15 @@ app/src/main/assets/who_lms.csv   Tablas OMS 0–36 meses
 firestore.rules                   Reglas de seguridad de la nube familiar
 ```
 
-Cómo funciona la sincronización: cada registro se guarda primero en el teléfono, marcado
-como "pendiente". Cuando hay internet se sube a la nube familiar y cada teléfono descarga
-solo lo nuevo. Si dos personas editan lo mismo, gana el cambio más reciente. Los borrados
-también se sincronizan.
+Cómo funciona la sincronización: cada registro se guarda primero en el teléfono. Con la
+app abierta, los teléfonos de la familia se encuentran solos en el mismo Wi-Fi y se pasan
+los cambios directamente, sin internet; una vez al día hacen un repaso completo. Fuera de
+casa, los cambios viajan por ntfy.sh (servicio público y gratuito, sin cuenta), cifrados
+con AES-256 con una llave que solo tienen los teléfonos de la familia; ntfy guarda los
+mensajes unas 12 horas, y si un teléfono estuvo más tiempo apagado pide lo reciente y el
+Wi-Fi iguala el resto. Al unirse con el código de 6 letras, el otro teléfono entrega la
+llave cifrada con ese código. Si dos personas editan lo mismo, gana el cambio más
+reciente. Los borrados también se sincronizan.
 
 ---
 Créditos: datos de los Patrones de Crecimiento Infantil de la OMS. Tipografía Nunito

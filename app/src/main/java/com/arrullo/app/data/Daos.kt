@@ -25,6 +25,10 @@ interface BabyDao {
     @Query("SELECT * FROM babies WHERE familyId = :familyId")
     suspend fun all(familyId: String): List<BabyEntity>
 
+    /** Para la sincronización Wi-Fi/internet: todo lo cambiado después de [since]. */
+    @Query("SELECT * FROM babies WHERE familyId = :familyId AND updatedAt > :since ORDER BY updatedAt")
+    suspend fun since(familyId: String, since: Long): List<BabyEntity>
+
     @Upsert
     suspend fun upsert(item: BabyEntity)
 }
@@ -45,6 +49,10 @@ interface CaregiverDao {
 
     @Query("SELECT * FROM caregivers WHERE familyId = :familyId")
     suspend fun all(familyId: String): List<CaregiverEntity>
+
+    /** Para la sincronización Wi-Fi/internet: todo lo cambiado después de [since]. */
+    @Query("SELECT * FROM caregivers WHERE familyId = :familyId AND updatedAt > :since ORDER BY updatedAt")
+    suspend fun since(familyId: String, since: Long): List<CaregiverEntity>
 
     @Upsert
     suspend fun upsert(item: CaregiverEntity)
@@ -97,6 +105,10 @@ interface EventDao {
     @Query("SELECT * FROM events WHERE familyId = :familyId")
     suspend fun all(familyId: String): List<EventEntity>
 
+    /** Para la sincronización Wi-Fi/internet: todo lo cambiado después de [since]. */
+    @Query("SELECT * FROM events WHERE familyId = :familyId AND updatedAt > :since ORDER BY updatedAt")
+    suspend fun since(familyId: String, since: Long): List<EventEntity>
+
     @Upsert
     suspend fun upsert(item: EventEntity)
 }
@@ -121,6 +133,10 @@ interface GrowthDao {
     @Query("SELECT * FROM growth WHERE familyId = :familyId")
     suspend fun all(familyId: String): List<GrowthEntity>
 
+    /** Para la sincronización Wi-Fi/internet: todo lo cambiado después de [since]. */
+    @Query("SELECT * FROM growth WHERE familyId = :familyId AND updatedAt > :since ORDER BY updatedAt")
+    suspend fun since(familyId: String, since: Long): List<GrowthEntity>
+
     @Upsert
     suspend fun upsert(item: GrowthEntity)
 }
@@ -141,6 +157,10 @@ interface MilestoneDao {
 
     @Query("SELECT * FROM milestones WHERE familyId = :familyId")
     suspend fun all(familyId: String): List<MilestoneEntity>
+
+    /** Para la sincronización Wi-Fi/internet: todo lo cambiado después de [since]. */
+    @Query("SELECT * FROM milestones WHERE familyId = :familyId AND updatedAt > :since ORDER BY updatedAt")
+    suspend fun since(familyId: String, since: Long): List<MilestoneEntity>
 
     @Upsert
     suspend fun upsert(item: MilestoneEntity)

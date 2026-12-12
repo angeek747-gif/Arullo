@@ -46,6 +46,11 @@ class Prefs(private val context: Context) {
         val NIGHT_START = intPreferencesKey("night_start")
         val NIGHT_END = intPreferencesKey("night_end")
         fun lastPull(collection: String) = longPreferencesKey("last_pull_$collection")
+
+        // Sincronización por Wi-Fi e internet (ntfy)
+        val SYNC_SECRET = stringPreferencesKey("sync_secret")
+        val DEVICE_ID = stringPreferencesKey("device_id")
+        fun syncLong(name: String) = longPreferencesKey("sync_l_$name")
     }
 
     val settings: Flow<Settings> = context.dataStore.data.map { it.toSettings() }
@@ -62,6 +67,24 @@ class Prefs(private val context: Context) {
     suspend fun setLastPull(collection: String, value: Long) {
         context.dataStore.edit { prefs ->
             val key = Keys.lastPull(collection)
+            if ((prefs[key] ?: 0L) < value) prefs[key] = value
+        }
+    }
+
+    suspend fun string(key: Preferences.Key<String>): String =
+        context.dataStore.data.first()[key] ?: ""
+
+    suspend fun syncLong(name: String): Long =
+        context.dataStore.data.first()[Keys.syncLong(name)] ?: 0L
+
+    suspend fun setSyncLong(name: String, value: Long) {
+        context.dataStore.edit { it[Keys.syncLong(name)] = value }
+    }
+
+    /** Solo avanza: nunca baja una marca de agua ya guardada. */
+    suspend fun raiseSyncLong(name: String, value: Long) {
+        context.dataStore.edit { prefs ->
+            val key = Keys.syncLong(name)
             if ((prefs[key] ?: 0L) < value) prefs[key] = value
         }
     }

@@ -8,14 +8,14 @@ import com.arrullo.app.data.Prefs
 import com.arrullo.app.data.Repository
 import com.arrullo.app.growth.WhoGrowth
 import com.arrullo.app.notify.TimerNotifier
-import com.arrullo.app.sync.SyncManager
+import com.arrullo.app.sync.FamilySync
 
 /** Contenedor manual de dependencias (sin librerías extra). */
 class AppContainer(context: Context) {
     val db: AppDatabase = Room.databaseBuilder(context, AppDatabase::class.java, "arrullo.db").build()
     val prefs = Prefs(context)
     val repo = Repository(context, db, prefs)
-    val sync = SyncManager(context, repo, prefs)
+    val sync = FamilySync(context, repo, prefs)
     val who: WhoGrowth by lazy { WhoGrowth(context) }
 }
 

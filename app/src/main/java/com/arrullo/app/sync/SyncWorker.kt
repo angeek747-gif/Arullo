@@ -13,7 +13,7 @@ import com.arrullo.app.container
 import kotlinx.coroutines.withTimeout
 import java.util.concurrent.TimeUnit
 
-/** Sube los cambios pendientes cuando hay internet; reintenta solo si falla. */
+/** Envía los cambios pendientes (Wi-Fi, internet y Firebase si existe); reintenta si falla. */
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result = try {

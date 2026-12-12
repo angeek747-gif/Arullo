@@ -8,7 +8,7 @@ import com.arrullo.app.data.BabyEntity
 import com.arrullo.app.data.Repository
 import com.arrullo.app.data.Settings
 import com.arrullo.app.growth.WhoGrowth
-import com.arrullo.app.sync.SyncManager
+import com.arrullo.app.sync.FamilySync
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -21,7 +21,7 @@ import kotlinx.coroutines.launch
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val container = (app as ArrulloApp).container
     val repo: Repository = container.repo
-    val sync: SyncManager = container.sync
+    val sync: FamilySync = container.sync
     val who: WhoGrowth get() = container.who
 
     val settings: StateFlow<Settings?> = repo.settings.stateIn(viewModelScope, SharingStarted.Eagerly, null)

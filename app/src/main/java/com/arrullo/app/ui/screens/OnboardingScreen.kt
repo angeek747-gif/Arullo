@@ -91,7 +91,7 @@ private fun CreateFamilyForm(vm: AppViewModel) {
 }
 
 @Composable
-private fun JoinFamilyForm(vm: AppViewModel) {
+internal fun JoinFamilyForm(vm: AppViewModel, onJoined: () -> Unit = {}) {
     var myName by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -99,15 +99,10 @@ private fun JoinFamilyForm(vm: AppViewModel) {
     val scope = rememberCoroutineScope()
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
-            "Pídele a quien creó la familia el código de 6 letras (está en Familia › Invitar).",
+            "Pídele a quien creó la familia el código de 6 letras (está en Familia). " +
+                "Ten Arrullo abierto en ese teléfono mientras te unes: funciona por Wi-Fi o por internet.",
             style = MaterialTheme.typography.bodyMedium,
         )
-        if (!vm.sync.isConfigured) {
-            Text(
-                "Esta copia de la app se compiló sin la sincronización familiar activada.",
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
         OutlinedTextField(myName, { myName = it }, label = { Text("Tu nombre") }, singleLine = true,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words), modifier = Modifier.fillMaxWidth())
         OutlinedTextField(
@@ -125,6 +120,7 @@ private fun JoinFamilyForm(vm: AppViewModel) {
                     try {
                         val familyId = vm.sync.joinWithCode(code)
                         vm.repo.completeJoin(familyId, code, myName)
+                        onJoined()
                     } catch (e: Exception) {
                         error = e.message ?: "No se pudo unir. Revisa tu conexión."
                     } finally {
@@ -136,6 +132,14 @@ private fun JoinFamilyForm(vm: AppViewModel) {
             modifier = Modifier.fillMaxWidth().height(56.dp),
         ) {
             if (busy) CircularProgressIndicator(Modifier.height(24.dp)) else Text("Unirme a la familia")
+        }
+        if (busy) {
+            Text(
+                "Buscando el otro teléfono… (hasta 1 minuto)",
+                style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }

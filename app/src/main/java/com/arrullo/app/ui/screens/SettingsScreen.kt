@@ -75,6 +75,28 @@ fun SettingsScreen(vm: AppViewModel) {
     var editingName by remember { mutableStateOf(false) }
     var pdfDays by remember { mutableIntStateOf(14) }
     var busy by remember { mutableStateOf(false) }
+    var joiningOther by remember { mutableStateOf(false) }
+    val lanPeers by vm.sync.lanPeers.collectAsStateWithLifecycle()
+    val online by vm.sync.internetConnected.collectAsStateWithLifecycle()
+
+    if (joiningOther) {
+        AlertDialog(
+            onDismissRequest = { joiningOther = false },
+            title = { Text("Unirme a otra familia") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        "Este teléfono pasará a mostrar los datos de la otra familia. Lo anotado aquí hasta ahora no se borra, pero dejará de verse.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    JoinFamilyForm(vm, onJoined = { joiningOther = false })
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { joiningOther = false }) { Text("Cancelar") } },
+        )
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) scope.launch {
@@ -98,27 +120,32 @@ fun SettingsScreen(vm: AppViewModel) {
             SectionTitle("Invitar a tu pareja o cuidadores")
             Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (vm.sync.isConfigured) {
-                        Text("Código familiar", style = MaterialTheme.typography.labelLarge)
-                        Text(s.inviteCode.chunked(3).joinToString(" "), fontSize = 36.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 4.sp)
-                        Text(
-                            "En el otro teléfono: instala Arrullo › “Tengo un código”. Verán lo mismo en tiempo real, incluso si uno estuvo sin internet.",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        FilledTonalButton(onClick = {
-                            val text = "Únete a nuestra familia en Arrullo para anotar juntos lo del bebé. Código: ${s.inviteCode}"
-                            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Compartir código"))
-                        }) {
-                            Icon(Icons.Rounded.Share, contentDescription = null)
-                            Text("  Compartir código")
-                        }
-                    } else {
-                        Text("Sincronización familiar desactivada", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            "Esta copia se compiló sin el archivo de Firebase. Todo funciona en este teléfono; para compartir con tu pareja, sigue la guía GUIA-FIREBASE.md y vuelve a compilar.",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
+                    Text("Código familiar", style = MaterialTheme.typography.labelLarge)
+                    Text(s.inviteCode.chunked(3).joinToString(" "), fontSize = 36.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 4.sp)
+                    Text(
+                        "En el otro teléfono: instala Arrullo › “Tengo un código” y escríbelo con esta app abierta. " +
+                            "Funciona por Wi-Fi o por internet; verán lo mismo en ambos teléfonos.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    FilledTonalButton(onClick = {
+                        val text = "Únete a nuestra familia en Arrullo para anotar juntos lo del bebé. Código: ${s.inviteCode}"
+                        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Compartir código"))
+                    }) {
+                        Icon(Icons.Rounded.Share, contentDescription = null)
+                        Text("  Compartir código")
                     }
+                    HorizontalDivider()
+                    Text("Sincronización", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        if (lanPeers > 0) "📶 Wi-Fi: conectado con $lanPeers teléfono" + (if (lanPeers > 1) "s" else "")
+                        else "📶 Wi-Fi: buscando otro teléfono en esta red",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        if (online) "🌐 Internet: conectado (cifrado)" else "🌐 Internet: sin conexión, se enviará al volver",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    TextButton(onClick = { joiningOther = true }) { Text("Unirme a la familia de otro teléfono") }
                 }
             }
             SectionTitle("Quién anota")
