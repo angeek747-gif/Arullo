@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Luna creciente -->
+    <path android:fillColor="#E0A458"
+        android:pathData="M58,26 A28,28 0 1,0 82,66 A22,22 0 1,1 58,26 Z" />
+    <!-- Corazón -->
+    <path android:fillColor="#F4A38C"
+        android:pathData="M56,70 C46,62 40,57 40,50 C40,45.5 43.5,42 48,42 C51,42 54,44 56,47 C58,44 61,42 64,42 C68.5,42 72,45.5 72,50 C72,57 66,62 56,70 Z" />
+</vector>

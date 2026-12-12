@@ -1,0 +1,241 @@
+package com.arrullo.app.export
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
+import androidx.core.content.FileProvider
+import com.arrullo.app.container
+import com.arrullo.app.data.BabyEntity
+import com.arrullo.app.data.EventType
+import com.arrullo.app.data.Fmt
+import com.arrullo.app.data.GrowthEntity
+import com.arrullo.app.data.Stats
+import com.arrullo.app.data.describe
+import com.arrullo.app.growth.Indicator
+import com.arrullo.app.growth.WhoGrowth
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.time.LocalDate
+import kotlin.math.roundToInt
+
+/** Informe limpio en PDF (A4) para llevar al pediatra. */
+object PdfExporter {
+
+    private const val W = 595
+    private const val H = 842
+    private const val M = 40f
+
+    private val cTitle = Color.parseColor("#C8664F")
+    private val cText = Color.parseColor("#4A3B36")
+    private val cMuted = Color.parseColor("#8A7A72")
+    private val cLine = Color.parseColor("#EADBD0")
+
+    private fun paint(size: Float, bold: Boolean = false, color: Int = cText) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = size
+        this.color = color
+        typeface = Typeface.create(Typeface.SANS_SERIF, if (bold) Typeface.BOLD else Typeface.NORMAL)
+    }
+
+    private class Writer(private val doc: PdfDocument) {
+        private var pageNo = 0
+        private var page: PdfDocument.Page? = null
+        lateinit var canvas: Canvas
+        var y = 0f
+
+        init { newPage() }
+
+        fun newPage() {
+            page?.let { doc.finishPage(it) }
+            pageNo++
+            val p = doc.startPage(PdfDocument.PageInfo.Builder(W, H, pageNo).create())
+            page = p
+            canvas = p.canvas
+            y = M
+            canvas.drawText("Arrullo · página $pageNo", M, H - 20f, PdfExporter.paint(8f, color = PdfExporter.cMuted))
+        }
+
+        fun ensure(space: Float) { if (y + space > H - 40f) newPage() }
+
+        fun text(t: String, p: Paint, x: Float = M, gap: Float = 4f) {
+            ensure(p.textSize + gap)
+            y += p.textSize
+            canvas.drawText(t, x, y, p)
+            y += gap
+        }
+
+        fun row(cells: List<String>, xs: List<Float>, p: Paint, line: Boolean = true) {
+            ensure(p.textSize + 8f)
+            y += p.textSize
+            cells.forEachIndexed { i, c -> canvas.drawText(c, xs[i], y, p) }
+            y += 5f
+            if (line) canvas.drawLine(M, y, W - M, y, Paint().apply { color = PdfExporter.cLine; strokeWidth = 0.6f })
+            y += 3f
+        }
+
+        fun finish() { page?.let { doc.finishPage(it) }; page = null }
+    }
+
+    suspend fun export(context: Context, baby: BabyEntity, days: Int, useOz: Boolean): File = withContext(Dispatchers.IO) {
+        val repo = context.container.repo
+        val who = context.container.who
+        val today = LocalDate.now()
+        val fromDate = today.minusDays(days - 1L)
+        val events = repo.listEvents(baby.id, Fmt.startOfDay(fromDate), Fmt.startOfDay(today.plusDays(1)))
+        val growth = repo.growthList(baby.id)
+
+        val doc = PdfDocument()
+        val w = Writer(doc)
+        val h1 = paint(20f, bold = true, color = cTitle)
+        val h2 = paint(13f, bold = true)
+        val body = paint(10f)
+        val bold = paint(10f, bold = true)
+        val small = paint(9f, color = cMuted)
+
+        w.text("Resumen para el pediatra", h1, gap = 6f)
+        w.text("${baby.name} · ${if (baby.sex == "M") "niño" else "niña"} · nació el ${Fmt.date(baby.birthDate)} · ${Fmt.age(baby.birthDate)}", body)
+        w.text("Periodo: ${Fmt.day(fromDate)} – ${Fmt.day(today)} ($days días)", small, gap = 12f)
+
+        // Promedios
+        val byDay = (0 until days).map { i ->
+            val d = fromDate.plusDays(i.toLong())
+            val start = Fmt.startOfDay(d)
+            val end = Fmt.startOfDay(d.plusDays(1))
+            Stats.summarize(d, events.filter { it.startAt in start until end })
+        }
+        val n = days.coerceAtLeast(1)
+        w.text("Promedios por día", h2, gap = 6f)
+        w.text("Tomas: %.1f  ·  Pecho: %d min  ·  Biberón: %s".format(
+            byDay.sumOf { it.feeds } / n.toDouble(),
+            (byDay.sumOf { it.breastMs } / n / 60000),
+            Fmt.volume(byDay.sumOf { it.bottleMl } / n, useOz),
+        ), body)
+        w.text("Pañales: %.1f pipí · %.1f popó  ·  Sueño: %s".format(
+            byDay.sumOf { it.wet } / n.toDouble(),
+            byDay.sumOf { it.dirty } / n.toDouble(),
+            Fmt.duration(byDay.sumOf { it.sleepMs } / n),
+        ), body, gap = 12f)
+
+        // Tabla diaria
+        w.text("Día a día", h2, gap = 6f)
+        val xs = listOf(M, M + 95f, M + 150f, M + 220f, M + 300f, M + 400f)
+        w.row(listOf("Fecha", "Tomas", "Pecho", "Biberón", "Pañales", "Sueño"), xs, bold)
+        byDay.forEach { s ->
+            w.row(listOf(
+                Fmt.day(s.date), s.feeds.toString(), "${s.breastMs / 60000} min",
+                Fmt.volume(s.bottleMl, useOz), "${s.wet} / ${s.dirty}", Fmt.duration(s.sleepMs),
+            ), xs, body)
+        }
+        w.text("Pañales: pipí / popó (un pañal mixto cuenta en ambos).", small, gap = 12f)
+
+        // Crecimiento
+        if (growth.isNotEmpty()) {
+            w.text("Crecimiento (percentiles OMS)", h2, gap = 6f)
+            val gx = listOf(M, M + 95f, M + 165f, M + 285f, M + 400f)
+            w.row(listOf("Fecha", "Edad", "Peso", "Talla", "Perímetro cefálico"), gx, bold)
+            growth.forEach { g ->
+                val months = Fmt.ageMonths(baby.birthDate, g.date)
+                fun cell(v: Double?, ind: Indicator): String = v?.let {
+                    val p = who.percentile(ind, baby.sex, months, it)
+                    "%.2f %s".format(it, ind.unit) + (p?.let { pc -> " (P${pc.roundToInt()})" } ?: "")
+                } ?: "—"
+                w.row(listOf(Fmt.date(g.date), Fmt.age(baby.birthDate, g.date),
+                    cell(g.weightKg, Indicator.WEIGHT), cell(g.lengthCm, Indicator.LENGTH), cell(g.headCm, Indicator.HEAD)), gx, body)
+            }
+            if (growth.any { it.weightKg != null }) drawWeightChart(w, who, baby, growth)
+        }
+
+        // Salud
+        val health = events.filter { EventType.of(it.type) in setOf(EventType.TEMP, EventType.MEDICINE, EventType.VACCINE) }
+        if (health.isNotEmpty()) {
+            w.text("Temperatura, medicinas y vacunas", h2, gap = 6f)
+            health.forEach { e ->
+                w.text("${Fmt.date(e.startAt)} ${Fmt.time(e.startAt)} · ${EventType.of(e.type).label}: ${e.describe(useOz)}", body)
+            }
+            w.y += 8f
+        }
+
+        val notes = events.filter { it.note.isNotBlank() && EventType.of(it.type) == EventType.NOTE }
+        if (notes.isNotEmpty()) {
+            w.text("Notas de la familia", h2, gap = 6f)
+            notes.forEach { e -> w.text("${Fmt.date(e.startAt)} · ${e.note.take(100)}", body) }
+            w.y += 8f
+        }
+
+        w.text("Registro hecho por la familia con Arrullo. No sustituye la valoración médica.", small)
+        w.finish()
+
+        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val safe = baby.name.replace(Regex("[^\\p{L}\\p{N}]+"), "_")
+        val file = File(dir, "Arrullo_${safe}_$today.pdf")
+        file.outputStream().use { doc.writeTo(it) }
+        doc.close()
+        file
+    }
+
+    private fun drawWeightChart(w: Writer, who: WhoGrowth, baby: BabyEntity, growth: List<GrowthEntity>) {
+        val chartH = 190f
+        w.ensure(chartH + 30f)
+        w.y += 10f
+        val left = M + 30f
+        val top = w.y
+        val right = W - M - 30f
+        val bottom = top + chartH
+        val maxMonth = (growth.maxOf { Fmt.ageMonths(baby.birthDate, it.date) } + 2).coerceIn(6.0, 36.0)
+        val maxKg = (who.valueAt(Indicator.WEIGHT, baby.sex, maxMonth, 1.881) ?: 15.0) + 0.5
+        val minKg = 2.0
+        fun px(m: Double) = (left + (m / maxMonth) * (right - left)).toFloat()
+        fun py(kg: Double) = (bottom - ((kg - minKg) / (maxKg - minKg)) * (bottom - top)).toFloat()
+
+        val c = w.canvas
+        val grid = Paint().apply { color = cLine; strokeWidth = 0.5f }
+        val axis = paint(8f, color = cMuted)
+        c.drawText("Peso para la edad (kg) · OMS", left, top - 2f, paint(9f, bold = true))
+        for (m in 0..maxMonth.toInt() step (if (maxMonth > 12) 3 else 1)) {
+            c.drawLine(px(m.toDouble()), top, px(m.toDouble()), bottom, grid)
+            c.drawText("${m}m", px(m.toDouble()) - 6f, bottom + 10f, axis)
+        }
+        var kg = minKg.toInt()
+        while (kg <= maxKg) {
+            c.drawLine(left, py(kg.toDouble()), right, py(kg.toDouble()), grid)
+            c.drawText("$kg", left - 16f, py(kg.toDouble()) + 3f, axis)
+            kg += 2
+        }
+        WhoGrowth.CURVES.forEach { (label, z) ->
+            val path = Path()
+            var started = false
+            var m = 0.0
+            while (m <= maxMonth) {
+                val v = who.valueAt(Indicator.WEIGHT, baby.sex, m, z) ?: break
+                if (!started) { path.moveTo(px(m), py(v)); started = true } else path.lineTo(px(m), py(v))
+                m += 0.25
+            }
+            val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = if (z == 0.0) 1.4f else 0.8f
+                color = if (z == 0.0) Color.parseColor("#8FB9A8") else Color.parseColor("#C9DDD4")
+            }
+            c.drawPath(path, stroke)
+            who.valueAt(Indicator.WEIGHT, baby.sex, maxMonth, z)?.let { c.drawText(label, right + 3f, py(it) + 3f, axis) }
+        }
+        val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cTitle }
+        growth.filter { it.weightKg != null }.forEach { g ->
+            c.drawCircle(px(Fmt.ageMonths(baby.birthDate, g.date)), py(g.weightKg!!), 3f, dot)
+        }
+        w.y = bottom + 22f
+    }
+
+    fun share(context: Context, file: File) {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+        val send = Intent(Intent.ACTION_SEND)
+            .setType("application/pdf")
+            .putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        context.startActivity(Intent.createChooser(send, "Compartir resumen").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+}
