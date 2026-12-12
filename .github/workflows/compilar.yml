@@ -5,6 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -60,3 +63,14 @@ jobs:
           name: Arrullo
           path: salida/
           retention-days: 30
+
+      # Publica el APK y el AAB como descarga en la pestaña "Releases" del repositorio.
+      - name: Publicar descarga
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="build-${{ github.run_number }}"
+          gh release create "$TAG" salida/Arrullo.apk salida/Arrullo.aab \
+            --title "Arrullo · compilación ${{ github.run_number }}" \
+            --notes "APK para instalar y AAB para Google Play. Commit ${{ github.sha }}" \
+            --latest
