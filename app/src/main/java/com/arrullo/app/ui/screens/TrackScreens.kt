@@ -214,6 +214,12 @@ private fun ManualBreastForm(vm: AppViewModel, babyId: String, onDone: () -> Uni
 
 // ---------------- Biberón ----------------
 
+/** Número sin ceros sobrantes y con punto decimal (para los campos de texto). */
+private fun plain(x: Double, decimals: Int): String =
+    java.math.BigDecimal(x).setScale(decimals, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+
+private const val BOTTLE_MAX_ML = 1000.0
+
 @Composable
 fun BottleScreen(vm: AppViewModel, onBack: () -> Unit) {
     val baby by vm.baby.collectAsStateWithLifecycle()
@@ -221,10 +227,20 @@ fun BottleScreen(vm: AppViewModel, onBack: () -> Unit) {
     val b = baby ?: return
     val useOz = settings?.useOz ?: false
     var ml by remember { mutableStateOf(90.0) }
+    var mlText by remember { mutableStateOf("90") }
+    var ozText by remember { mutableStateOf(plain(90.0 / OZ, 2)) }
     var content by remember { mutableStateOf("formula") }
     var time by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var note by remember { mutableStateOf("") }
-    val step = if (useOz) OZ / 2 else 10.0
+
+    // Fija la cantidad desde los botones y sincroniza ambos campos.
+    fun setMl(v: Double) {
+        ml = v.coerceIn(0.0, BOTTLE_MAX_ML)
+        mlText = plain(ml, 0)
+        ozText = plain(ml / OZ, 2)
+    }
+    // Ajustes finos: ±1 y ±10 ml, o ±0,1 y ±0,5 oz.
+    val steps = if (useOz) listOf(-0.5, -0.1, 0.1, 0.5) else listOf(-10.0, -1.0, 1.0, 10.0)
 
     ScreenScaffold("Biberón", onBack) {
         Column(
@@ -233,17 +249,54 @@ fun BottleScreen(vm: AppViewModel, onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text(Fmt.volume(ml, useOz), style = ClockStyle)
+            Text(
+                "= ${Fmt.volume(ml, !useOz)}",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            // Cantidad exacta: escribe en ml o en oz y el otro campo se convierte solo.
+            val mlField: @Composable (Modifier) -> Unit = { m ->
+                NumberField("Mililitros", mlText, { t ->
+                    mlText = t
+                    ml = (t.toDoubleOrNull() ?: 0.0)
+                    ozText = if (t.isBlank()) "" else plain(ml / OZ, 2)
+                }, m, suffix = "ml")
+            }
+            val ozField: @Composable (Modifier) -> Unit = { m ->
+                NumberField("Onzas", ozText, { t ->
+                    ozText = t
+                    ml = (t.toDoubleOrNull() ?: 0.0) * OZ
+                    mlText = if (t.isBlank()) "" else plain(ml, 1)
+                }, m, suffix = "oz")
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                if (useOz) { ozField(Modifier.weight(1f)); mlField(Modifier.weight(1f)) }
+                else { mlField(Modifier.weight(1f)); ozField(Modifier.weight(1f)) }
+            }
+
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(-3, -1, 1, 3).forEach { k ->
-                    FilledTonalButton(onClick = { ml = (ml + k * step).coerceIn(0.0, 400.0) }, modifier = Modifier.weight(1f).height(56.dp)) {
-                        val v = k * step
-                        Text((if (k > 0) "+" else "−") + if (useOz) "%.1f".format(kotlin.math.abs(v) / OZ) else "${kotlin.math.abs(v).roundToInt()}")
+                steps.forEach { k ->
+                    FilledTonalButton(
+                        onClick = { setMl(ml + if (useOz) k * OZ else k) },
+                        modifier = Modifier.weight(1f).height(52.dp),
+                    ) {
+                        val a = kotlin.math.abs(k)
+                        Text((if (k > 0) "+" else "−") + if (useOz) "%.1f".format(a) else "${a.roundToInt()}")
                     }
                 }
             }
+            Text(
+                "Escribe la cantidad exacta o ajústala con los botones.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+
             ChoiceRow(Bottle.contents.toList(), content, { content = it })
             DateTimeButton(time, { time = it }, Modifier.fillMaxWidth())
             OutlinedTextField(note, { note = it }, label = { Text("Nota (opcional)") }, modifier = Modifier.fillMaxWidth())
+            val valid = ml > 0 && ml <= BOTTLE_MAX_ML
             Button(
                 onClick = {
                     vm.act("Biberón anotado 🍼") {
@@ -251,9 +304,9 @@ fun BottleScreen(vm: AppViewModel, onBack: () -> Unit) {
                     }
                     onBack()
                 },
-                enabled = ml > 0,
+                enabled = valid,
                 modifier = Modifier.fillMaxWidth().height(60.dp),
-            ) { Text("Guardar") }
+            ) { Text(if (ml > BOTTLE_MAX_ML) "Cantidad demasiado alta" else "Guardar ${Fmt.volumeBoth(ml, useOz)}") }
         }
     }
 }

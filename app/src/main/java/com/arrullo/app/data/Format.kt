@@ -54,6 +54,10 @@ object Fmt {
     fun volume(ml: Double, useOz: Boolean): String =
         if (useOz) "%.1f oz".format(ml / 29.5735) else "${ml.roundToInt()} ml"
 
+    /** Volumen en ambas unidades, la preferida primero: "90 ml · 3,0 oz". */
+    fun volumeBoth(ml: Double, useOz: Boolean): String =
+        "${volume(ml, useOz)} · ${volume(ml, !useOz)}"
+
     fun age(birth: Long, at: Long = System.currentTimeMillis()): String {
         val b = toLocalDate(birth)
         val now = toLocalDate(at)
@@ -85,13 +89,13 @@ fun EventEntity.describe(useOz: Boolean, now: Long = System.currentTimeMillis())
             if (endAt == null) parts += if (Timers.isRunning(d)) "en curso" else "en pausa"
         }
         EventType.BOTTLE -> {
-            parts += Fmt.volume(d.optDouble("ml", 0.0), useOz)
+            parts += Fmt.volumeBoth(d.optDouble("ml", 0.0), useOz)
             Bottle.contents[d.optString("content")]?.let { parts += it.lowercase() }
         }
         EventType.PUMP -> {
             val l = d.optDouble("mlLeft", 0.0)
             val r = d.optDouble("mlRight", 0.0)
-            if (l + r > 0) parts += Fmt.volume(l + r, useOz)
+            if (l + r > 0) parts += Fmt.volumeBoth(l + r, useOz)
             parts += Fmt.duration(Timers.durationMs(this, now))
             if (endAt == null) parts += "en curso"
         }
