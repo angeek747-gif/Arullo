@@ -12,6 +12,9 @@ servidores propios. Firebase sigue siendo opcional (GUIA-FIREBASE.md).
   solo botón.
 - **Pañales en un toque** (pipí, popó, mixto, seco) con color y consistencia opcionales.
   También sólidos, temperatura (con aviso de fiebre), medicinas, vacunas, actividades y notas.
+- **Resumen de hoy** en Inicio: tomas, pañales y sueño comparados con ayer a la misma hora,
+  con una **lectura orientativa** según los rangos pediátricos para la edad (no es un
+  diagnóstico). Se puede compartir como texto.
 - **Línea de tiempo** por día, con barra de 24 h (sueño, tomas y pañales) y
   **patrones de 7 días** (horas de sueño, tomas, ml, pañales y tiempo medio entre tomas).
 - **Curvas de crecimiento OMS** (peso, talla y perímetro cefálico, de 0 a 36 meses), con

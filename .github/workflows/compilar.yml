@@ -49,6 +49,9 @@ jobs:
             echo "Sin llave propia: se firma con la llave de prueba (sirve para instalar, no para Google Play)"
           fi
 
+      - name: Pruebas
+        run: ./gradlew testReleaseUnitTest --stacktrace
+
       - name: Compilar APK y AAB
         run: ./gradlew assembleRelease bundleRelease --stacktrace
 

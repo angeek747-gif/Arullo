@@ -44,6 +44,7 @@ import com.arrullo.app.data.Stats
 import com.arrullo.app.data.Timers
 import com.arrullo.app.ui.AppViewModel
 import com.arrullo.app.ui.ScreenScaffold
+import com.arrullo.app.ui.components.DaySummaryCard
 import com.arrullo.app.ui.components.EditEventDialog
 import com.arrullo.app.ui.components.EmptyHint
 import com.arrullo.app.ui.components.EventRow
@@ -60,9 +61,13 @@ fun TimelineScreen(vm: AppViewModel, onStats: () -> Unit) {
     val useOz = settings?.useOz ?: false
     val now by rememberNow(30_000L)
     var day by remember { mutableStateOf(LocalDate.now()) }
-    val events by remember(b.id, day) { vm.repo.eventsForDay(b.id, day) }.collectAsState(initial = emptyList())
+    // Dos días hacia atrás: para comparar con el día anterior y repartir el sueño que cruza la medianoche.
+    val loaded by remember(b.id, day) {
+        vm.repo.eventsBetween(b.id, Fmt.startOfDay(day.minusDays(2)), Fmt.startOfDay(day.plusDays(1)))
+    }.collectAsState(initial = null)
+    val recent = loaded.orEmpty()
+    val events = recent.filter { it.startAt >= Fmt.startOfDay(day) && it.startAt < Fmt.startOfDay(day.plusDays(1)) }
     var editing by remember { mutableStateOf<EventEntity?>(null) }
-    val summary = Stats.summarize(day, events, now)
 
     ScreenScaffold(
         "Día a día",
@@ -82,13 +87,8 @@ fun TimelineScreen(vm: AppViewModel, onStats: () -> Unit) {
         }
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp)) {
             item {
-                DayBar(events, day, now)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 12.dp)) {
-                    InfoCard("Tomas", "${summary.feeds}", Modifier.weight(1f),
-                        sub = if (summary.bottleMl > 0) Fmt.volume(summary.bottleMl, useOz) else "${summary.breastMs / 60000} min pecho")
-                    InfoCard("Pañales", "${summary.wet + summary.dirty}", Modifier.weight(1f), sub = "${summary.wet} pipí · ${summary.dirty} popó")
-                    InfoCard("Sueño", Fmt.duration(summary.sleepMs), Modifier.weight(1f), sub = "${summary.napCount} siestas")
-                }
+                DayBar(Stats.touching(recent, day, now), day, now)
+                if (loaded != null) DaySummaryCard(b, recent, day, now, useOz, Modifier.padding(top = 12.dp))
                 SectionTitle("Registros")
             }
             if (events.isEmpty()) item { EmptyHint("Sin registros este día.") }
@@ -173,16 +173,13 @@ fun StatsScreen(vm: AppViewModel, onBack: () -> Unit) {
     val today = LocalDate.now()
     val from = today.minusDays(6)
     val events by remember(b.id) {
-        vm.repo.eventsBetween(b.id, Fmt.startOfDay(from), Fmt.startOfDay(today.plusDays(1)))
+        // Un día más hacia atrás, para repartir el sueño que cruza la medianoche.
+        vm.repo.eventsBetween(b.id, Fmt.startOfDay(from.minusDays(1)), Fmt.startOfDay(today.plusDays(1)))
     }.collectAsState(initial = emptyList())
     val days = (0..6).map { from.plusDays(it.toLong()) }
-    val summaries = days.map { d ->
-        val s = Fmt.startOfDay(d)
-        val e = Fmt.startOfDay(d.plusDays(1))
-        Stats.summarize(d, events.filter { it.startAt in s until e })
-    }
+    val summaries = days.map { d -> Stats.summarize(d, events) }
     val labels = days.map { Fmt.day(it).take(3) }
-    val feeds = events.filter { it.type in EventType.FEEDS }.sortedBy { it.startAt }
+    val feeds = events.filter { it.type in EventType.FEEDS && it.startAt >= Fmt.startOfDay(from) }.sortedBy { it.startAt }
     val gaps = feeds.zipWithNext { a, c -> c.startAt - a.startAt }.filter { it in 15 * 60_000L..12 * 3600_000L }
     val avgGap = if (gaps.isNotEmpty()) gaps.average().toLong() else 0L
 
@@ -201,7 +198,7 @@ fun StatsScreen(vm: AppViewModel, onBack: () -> Unit) {
                 BarChart(summaries.map { (if (useOz) it.bottleMl / 29.5735 else it.bottleMl).toFloat() }, labels, MaterialTheme.colorScheme.tertiary) { it.toInt().toString() }
             }
             SectionTitle("Pañales por día")
-            BarChart(summaries.map { (it.wet + it.dirty).toFloat() }, labels, MaterialTheme.colorScheme.tertiary) { it.toInt().toString() }
+            BarChart(summaries.map { it.diapers.toFloat() }, labels, MaterialTheme.colorScheme.tertiary) { it.toInt().toString() }
             Spacer(Modifier.height(16.dp))
         }
     }

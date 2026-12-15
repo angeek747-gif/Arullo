@@ -88,6 +88,9 @@ object PdfExporter {
         val requestedFrom = today.minusDays(days - 1L)
         val allEvents = repo.listEvents(baby.id, Fmt.startOfDay(requestedFrom), Fmt.startOfDay(today.plusDays(1)))
             .filter { !it.deleted }
+        // Sueño de la noche anterior al informe: puede terminar dentro del primer día.
+        val nightBefore = repo.listEvents(baby.id, Fmt.startOfDay(requestedFrom.minusDays(1)), Fmt.startOfDay(requestedFrom))
+            .filter { !it.deleted && EventType.of(it.type) == EventType.SLEEP }
         // El informe empieza al nacer o en el primer registro, no antes.
         val fromDate = ReportMath.reportStart(
             requestedFrom = requestedFrom,
@@ -123,7 +126,7 @@ object PdfExporter {
             val end = Fmt.startOfDay(d.plusDays(1))
             d to events.filter { it.startAt in start until end }
         }
-        val byDay = eventsByDay.map { (d, list) -> Stats.summarize(d, list) }
+        val byDay = eventsByDay.keys.map { d -> Stats.summarize(d, nightBefore + allEvents) }
 
         // Promedios: solo días completos con registros (hoy está en curso).
         val avgDays = ReportMath.daysForAverages(eventsByDay.filterValues { it.isNotEmpty() }.keys.toList(), today).toSet()

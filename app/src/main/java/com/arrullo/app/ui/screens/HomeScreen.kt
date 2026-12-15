@@ -51,6 +51,7 @@ import com.arrullo.app.data.describe
 import com.arrullo.app.ui.AppViewModel
 import com.arrullo.app.ui.Routes
 import com.arrullo.app.ui.components.BigActionButton
+import com.arrullo.app.ui.components.DaySummaryCard
 import com.arrullo.app.ui.components.EditEventDialog
 import com.arrullo.app.ui.components.EmptyHint
 import com.arrullo.app.ui.components.EventRow
@@ -72,7 +73,11 @@ fun HomeScreen(vm: AppViewModel, navigate: (String) -> Unit) {
     val useOz = settings?.useOz ?: false
     val now by rememberNow()
     val today = Fmt.toLocalDate(now)
-    val events by remember(b.id, today) { vm.repo.eventsForDay(b.id, today) }.collectAsState(initial = emptyList())
+    // Dos días hacia atrás: para comparar con ayer y repartir el sueño que cruza la medianoche.
+    val recent by remember(b.id, today) {
+        vm.repo.eventsBetween(b.id, Fmt.startOfDay(today.minusDays(2)), Fmt.startOfDay(today.plusDays(1)))
+    }.collectAsState(initial = null)
+    val events = remember(recent, today) { recent.orEmpty().filter { it.startAt >= Fmt.startOfDay(today) } }
     val active by remember(b.id) { vm.repo.activeTimers(b.id) }.collectAsState(initial = emptyList())
     val lastFeed by remember(b.id) { vm.repo.latest(b.id, EventType.FEEDS) }.collectAsState(initial = null)
     val lastDiaper by remember(b.id) { vm.repo.latest(b.id, listOf(EventType.DIAPER.name)) }.collectAsState(initial = null)
@@ -124,7 +129,10 @@ fun HomeScreen(vm: AppViewModel, navigate: (String) -> Unit) {
                     })
                 }
             }
-            item { SectionTitle("Hoy") }
+            recent?.let { list ->
+                item(key = "summary") { DaySummaryCard(b, list, today, now, useOz, Modifier.padding(top = 8.dp)) }
+            }
+            item { SectionTitle("Registros de hoy") }
             if (events.isEmpty()) {
                 item { EmptyHint("Todavía no hay registros hoy. Usa los botones de abajo 👇") }
             }
