@@ -85,9 +85,25 @@ object PdfExporter {
         val repo = context.container.repo
         val who = context.container.who
         val today = LocalDate.now()
-        val fromDate = today.minusDays(days - 1L)
-        val events = repo.listEvents(baby.id, Fmt.startOfDay(fromDate), Fmt.startOfDay(today.plusDays(1)))
+        val requestedFrom = today.minusDays(days - 1L)
+        val allEvents = repo.listEvents(baby.id, Fmt.startOfDay(requestedFrom), Fmt.startOfDay(today.plusDays(1)))
+            .filter { !it.deleted }
+        // El informe empieza al nacer o en el primer registro, no antes.
+        val fromDate = ReportMath.reportStart(
+            requestedFrom = requestedFrom,
+            birthDay = Fmt.toLocalDate(baby.birthDate),
+            firstEventDay = allEvents.minOfOrNull { it.startAt }?.let { Fmt.toLocalDate(it) },
+            today = today,
+        )
+        val events = allEvents.filter { it.startAt >= Fmt.startOfDay(fromDate) }
+        val shownDays = (java.time.temporal.ChronoUnit.DAYS.between(fromDate, today) + 1).toInt()
         val growth = repo.growthList(baby.id)
+
+        val dupTypes = setOf(EventType.BREAST, EventType.BOTTLE, EventType.DIAPER)
+        val duplicateIds = ReportMath.likelyDuplicates(
+            events.filter { EventType.of(it.type) in dupTypes }
+                .map { ReportMath.Item(it.id, it.type, it.startAt) }
+        )
 
         val doc = PdfDocument()
         val w = Writer(doc)
@@ -99,42 +115,79 @@ object PdfExporter {
 
         w.text("Resumen para el pediatra", h1, gap = 6f)
         w.text("${baby.name} · ${if (baby.sex == "M") "niño" else "niña"} · nació el ${Fmt.date(baby.birthDate)} · ${Fmt.age(baby.birthDate)}", body)
-        w.text("Periodo: ${Fmt.day(fromDate)} – ${Fmt.day(today)} ($days días)", small, gap = 12f)
+        w.text("Periodo: ${Fmt.day(fromDate)} – ${Fmt.day(today)} ($shownDays ${if (shownDays == 1) "día" else "días"})", small, gap = 12f)
 
-        // Promedios
-        val byDay = (0 until days).map { i ->
+        val eventsByDay = (0 until shownDays).associate { i ->
             val d = fromDate.plusDays(i.toLong())
             val start = Fmt.startOfDay(d)
             val end = Fmt.startOfDay(d.plusDays(1))
-            Stats.summarize(d, events.filter { it.startAt in start until end })
+            d to events.filter { it.startAt in start until end }
         }
-        val n = days.coerceAtLeast(1)
-        w.text("Promedios por día", h2, gap = 6f)
-        w.text("Tomas: %.1f  ·  Pecho: %d min  ·  Biberón: %s".format(
-            byDay.sumOf { it.feeds } / n.toDouble(),
-            (byDay.sumOf { it.breastMs } / n / 60000),
-            Fmt.volume(byDay.sumOf { it.bottleMl } / n, useOz),
-        ), body)
-        w.text("Pañales: %.1f pipí · %.1f popó  ·  Sueño: %s".format(
-            byDay.sumOf { it.wet } / n.toDouble(),
-            byDay.sumOf { it.dirty } / n.toDouble(),
-            Fmt.duration(byDay.sumOf { it.sleepMs } / n),
-        ), body, gap = 12f)
+        val byDay = eventsByDay.map { (d, list) -> Stats.summarize(d, list) }
+
+        // Promedios: solo días completos con registros (hoy está en curso).
+        val avgDays = ReportMath.daysForAverages(eventsByDay.filterValues { it.isNotEmpty() }.keys.toList(), today).toSet()
+        val avgRows = byDay.filter { it.date in avgDays }
+        val n = avgRows.size
+        if (n == 0) {
+            w.text("Promedios por día", h2, gap = 6f)
+            w.text("Aún no hay registros suficientes para calcular promedios.", body, gap = 12f)
+        } else {
+            val basis = when {
+                avgDays.singleOrNull() == today -> "solo hoy, día en curso"
+                n == 1 -> "1 día completo con registros"
+                else -> "$n días completos con registros"
+            }
+            w.text("Promedios por día ($basis)", h2, gap = 6f)
+            w.text("Tomas: %.1f  ·  Pecho: %d min  ·  Biberón: %s".format(
+                avgRows.sumOf { it.feeds } / n.toDouble(),
+                (avgRows.sumOf { it.breastMs } / n / 60000),
+                Fmt.volume(avgRows.sumOf { it.bottleMl } / n, useOz),
+            ), body)
+            w.text("Pañales: %.1f pipí · %.1f popó  ·  Sueño: %s".format(
+                avgRows.sumOf { it.wet } / n.toDouble(),
+                avgRows.sumOf { it.dirty } / n.toDouble(),
+                Fmt.duration(avgRows.sumOf { it.sleepMs } / n),
+            ), body, gap = 12f)
+        }
 
         // Tabla diaria
         w.text("Día a día", h2, gap = 6f)
-        val xs = listOf(M, M + 95f, M + 150f, M + 220f, M + 300f, M + 400f)
+        val xs = listOf(M, M + 110f, M + 160f, M + 225f, M + 305f, M + 400f)
         w.row(listOf("Fecha", "Tomas", "Pecho", "Biberón", "Pañales", "Sueño"), xs, bold)
         byDay.forEach { s ->
-            w.row(listOf(
-                Fmt.day(s.date), s.feeds.toString(), "${s.breastMs / 60000} min",
-                Fmt.volume(s.bottleMl, useOz), "${s.wet} / ${s.dirty}", Fmt.duration(s.sleepMs),
-            ), xs, body)
+            val label = Fmt.day(s.date) + if (s.date == today) " (hoy)" else ""
+            if (eventsByDay[s.date].isNullOrEmpty()) {
+                w.row(listOf(label, "—", "—", "—", "—", "—"), xs, body)
+            } else {
+                w.row(listOf(
+                    label, s.feeds.toString(), "${s.breastMs / 60000} min",
+                    Fmt.volume(s.bottleMl, useOz), "${s.wet} / ${s.dirty}", Fmt.duration(s.sleepMs),
+                ), xs, body)
+            }
         }
-        w.text("Pañales: pipí / popó (un pañal mixto cuenta en ambos).", small, gap = 12f)
+        w.text("Pañales: pipí / popó (un pañal mixto cuenta en ambos). — = sin registros.", small)
+        w.text("(hoy) = día en curso: se muestra, pero no entra en los promedios.", small, gap = 12f)
+
+        // Posibles duplicados: mismo tipo con menos de 2 min de diferencia.
+        if (duplicateIds.isNotEmpty()) {
+            w.text("Revisar: posibles registros duplicados", h2, gap = 6f)
+            events.filter { it.id in duplicateIds }
+                .groupBy { Fmt.toLocalDate(it.startAt) }
+                .toSortedMap()
+                .forEach { (d, list) ->
+                    val detail = list.groupingBy { EventType.of(it.type).label.lowercase() }.eachCount()
+                        .entries.joinToString(", ") { "${it.value} de ${it.key}" }
+                    w.text("${Fmt.day(d)}: $detail", body)
+                }
+            w.text("Registros del mismo tipo a menos de 2 min de otro. Si son repetidos, bórralos en Arrullo y vuelve a exportar.", small, gap = 12f)
+        }
 
         // Crecimiento
-        if (growth.isNotEmpty()) {
+        if (growth.isEmpty()) {
+            w.text("Crecimiento", h2, gap = 6f)
+            w.text("Sin mediciones de peso, talla ni perímetro cefálico. Añádelas en Arrullo para incluirlas aquí.", body, gap = 12f)
+        } else {
             w.text("Crecimiento (percentiles OMS)", h2, gap = 6f)
             val gx = listOf(M, M + 95f, M + 165f, M + 285f, M + 400f)
             w.row(listOf("Fecha", "Edad", "Peso", "Talla", "Perímetro cefálico"), gx, bold)
